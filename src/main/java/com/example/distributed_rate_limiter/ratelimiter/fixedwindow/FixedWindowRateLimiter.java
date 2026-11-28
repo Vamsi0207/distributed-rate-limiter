@@ -3,6 +3,9 @@ package com.example.distributed_rate_limiter.ratelimiter.fixedwindow;
 import com.example.distributed_rate_limiter.ratelimiter.RateLimitResult;
 import com.example.distributed_rate_limiter.ratelimiter.RateLimiter;
 
+import com.example.distributed_rate_limiter.ratelimiter.RedisLuaExecutor;
+import io.micrometer.core.instrument.MeterRegistry;
+
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -14,7 +17,7 @@ import java.util.List;
 
 public class FixedWindowRateLimiter implements RateLimiter {
 
-    private final StringRedisTemplate redisTemplate;
+    private final RedisLuaExecutor redisLuaExecutor;
 
     private final long limit;
 
@@ -42,6 +45,16 @@ public class FixedWindowRateLimiter implements RateLimiter {
             long limit,
             Duration window,
             Clock clock
+    ) {
+        this(redisTemplate, limit, window, clock, null);
+    }
+
+    public FixedWindowRateLimiter(
+            StringRedisTemplate redisTemplate,
+            long limit,
+            Duration window,
+            Clock clock,
+            MeterRegistry registry
     ) {
 
         if (redisTemplate == null) {
@@ -77,7 +90,7 @@ public class FixedWindowRateLimiter implements RateLimiter {
             );
         }
 
-        this.redisTemplate = redisTemplate;
+        this.redisLuaExecutor = new RedisLuaExecutor(redisTemplate, registry, "fixed_window");
         this.limit = limit;
         this.window = window;
         this.clock = clock;
@@ -129,7 +142,7 @@ public class FixedWindowRateLimiter implements RateLimiter {
                 windowEnd - currentTime;
 
         List<?> result =
-                redisTemplate.execute(
+                redisLuaExecutor.execute(
                         script,
                         List.of(redisKey),
                         String.valueOf(limit),

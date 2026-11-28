@@ -3,6 +3,9 @@ package com.example.distributed_rate_limiter.ratelimiter.tokenbucket;
 import com.example.distributed_rate_limiter.ratelimiter.RateLimitResult;
 import com.example.distributed_rate_limiter.ratelimiter.RateLimiter;
 
+import com.example.distributed_rate_limiter.ratelimiter.RedisLuaExecutor;
+import io.micrometer.core.instrument.MeterRegistry;
+
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -14,7 +17,7 @@ import java.util.List;
 
 public class TokenBucketRateLimiter implements RateLimiter {
 
-    private final StringRedisTemplate redisTemplate;
+    private final RedisLuaExecutor redisLuaExecutor;
 
     private final long capacity;
 
@@ -103,6 +106,17 @@ public class TokenBucketRateLimiter implements RateLimiter {
             Duration stateTtl,
             Clock clock
     ) {
+        this(redisTemplate, capacity, refillRate, stateTtl, clock, null);
+    }
+
+    public TokenBucketRateLimiter(
+            StringRedisTemplate redisTemplate,
+            long capacity,
+            long refillRate,
+            Duration stateTtl,
+            Clock clock,
+            MeterRegistry registry
+    ) {
 
         if (redisTemplate == null) {
             throw new IllegalArgumentException(
@@ -146,7 +160,7 @@ public class TokenBucketRateLimiter implements RateLimiter {
             );
         }
 
-        this.redisTemplate = redisTemplate;
+        this.redisLuaExecutor = new RedisLuaExecutor(redisTemplate, registry, "token_bucket");
         this.capacity = capacity;
         this.refillRate = refillRate;
         this.stateTtl = stateTtl;
@@ -191,7 +205,7 @@ public class TokenBucketRateLimiter implements RateLimiter {
          * ARGV[4] = state TTL
          */
         List<?> result =
-                redisTemplate.execute(
+                redisLuaExecutor.execute(
                         script,
                         List.of(redisKey),
                         String.valueOf(capacity),

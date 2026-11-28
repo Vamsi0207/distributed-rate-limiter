@@ -4,10 +4,13 @@ import com.example.distributed_rate_limiter.ratelimiter.RateLimiter;
 import com.example.distributed_rate_limiter.ratelimiter.fixedwindow.FixedWindowRateLimiter;
 import com.example.distributed_rate_limiter.ratelimiter.tokenbucket.TokenBucketRateLimiter;
 
+import io.micrometer.core.instrument.MeterRegistry;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
+import java.time.Clock;
 import java.time.Duration;
 
 @Configuration
@@ -27,26 +30,32 @@ public class RateLimiterConfig {
 
     @Bean
     public RateLimiter rateLimiter(
-            StringRedisTemplate redisTemplate
+            StringRedisTemplate redisTemplate,
+            MeterRegistry registry
     ) {
 
         return new FixedWindowRateLimiter(
                 redisTemplate,
                 FIXED_WINDOW_LIMIT,
-                FIXED_WINDOW_DURATION
+                FIXED_WINDOW_DURATION,
+                Clock.systemUTC(),
+                registry
         );
     }
 
     @Bean
     public TokenBucketRateLimiter tokenBucketRateLimiter(
-            StringRedisTemplate redisTemplate
+            StringRedisTemplate redisTemplate,
+            MeterRegistry registry
     ) {
 
         return new TokenBucketRateLimiter(
                 redisTemplate,
                 TOKEN_BUCKET_CAPACITY,
                 TOKEN_BUCKET_REFILL_RATE,
-                TOKEN_BUCKET_STATE_TTL
+                TOKEN_BUCKET_STATE_TTL,
+                Clock.systemUTC(),
+                registry
         );
     }
 }

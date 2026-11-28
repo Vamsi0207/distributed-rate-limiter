@@ -3,6 +3,9 @@ package com.example.distributed_rate_limiter.api;
 import com.example.distributed_rate_limiter.ratelimiter.RateLimitResult;
 import com.example.distributed_rate_limiter.ratelimiter.RateLimiter;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -12,10 +15,16 @@ public class RateLimitController {
 
     private final RateLimiter rateLimiter;
 
+    private final Counter allowed;
+    private final Counter rejected;
+
     public RateLimitController(
-            RateLimiter rateLimiter
+            RateLimiter rateLimiter,
+            MeterRegistry registry
     ) {
         this.rateLimiter = rateLimiter;
+        allowed = registry.counter("rate.limiter.decisions", "outcome", "allowed");
+        rejected = registry.counter("rate.limiter.decisions", "outcome", "rejected");
     }
 
     @PostMapping("/check")
@@ -33,6 +42,7 @@ public class RateLimitController {
          * Request was allowed.
          */
         if (result.allowed()) {
+            allowed.increment();
             return ResponseEntity
                     .ok()
                     .body(response);
@@ -44,6 +54,7 @@ public class RateLimitController {
          * Retry-After tells the client how many
          * seconds it should wait before retrying.
          */
+        rejected.increment();
         return ResponseEntity
                 .status(429)
                 .header(

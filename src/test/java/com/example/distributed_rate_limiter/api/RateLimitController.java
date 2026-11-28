@@ -3,9 +3,12 @@ package com.example.distributed_rate_limiter.api;
 import com.example.distributed_rate_limiter.ratelimiter.RateLimitResult;
 import com.example.distributed_rate_limiter.ratelimiter.RateLimiter;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -20,6 +23,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(RateLimitController.class)
 class RateLimitControllerTest {
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class MetricsConfiguration {
+        @Bean
+        SimpleMeterRegistry meterRegistry() {
+            return new SimpleMeterRegistry();
+        }
+    }
 
     @Autowired
     private MockMvc mockMvc;

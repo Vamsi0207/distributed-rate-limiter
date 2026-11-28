@@ -432,14 +432,15 @@ Controller tests               2
 Application context test       1
 Redis integration tests        2
 HTTP integration tests         3
+Monitoring integration test    1
                                ──
-Total                         22
+Total                         23
 ```
 
 Current result:
 
 ```text
-Tests run: 22
+Tests run: 23
 Failures: 0
 Errors: 0
 Skipped: 0
@@ -451,12 +452,10 @@ BUILD SUCCESS
 
 # Concurrency Testing
 
-Concurrency tests execute many requests simultaneously against the same rate-limit key.
-
-For example:
+The fixed-window concurrency test submits 100 direct limiter calls for the same key to a 20-worker pool.
 
 ```text
-100 concurrent requests
+100 attempts, up to 20 at a time
           │
           ▼
     Redis + Lua
@@ -466,7 +465,7 @@ Only available capacity
 is consumed
 ```
 
-This verifies that concurrent requests cannot collectively bypass the configured limit.
+The test asserts that only five attempts are allowed in the fixed window.
 
 ---
 
@@ -605,6 +604,56 @@ Windows:
 
 ---
 
+# Fixed-window HTTP benchmark
+
+With Java 21 and a dedicated Redis instance listening on localhost:6379, run these commands from the repository root. The regular test suite uses a Redis database flush, so use a disposable instance.
+
+```bash
+bash ./mvnw test
+bash ./mvnw -Dtest=FixedWindowHttpBenchmark test
+```
+
+The second command starts a real Spring Boot HTTP server on a loopback port. A test-only bean uses the production limiter and Lua script with a limit of 100 and a fixed clock at the start of a 60-second window. Redis applies a real 60-second TTL, and each batch has a 45-second deadline. A fresh shared key isolates each batch. The application default is five requests per 60 seconds.
+
+The benchmark uses 100 workers and one HTTP/1.1 client. It runs one warm-up batch followed by five measured batches, each with 1,000 total requests. Every batch asserts 100 HTTP 200 responses, 900 HTTP 429 responses, and zero other statuses. Request errors or timeouts fail the run. Peak in-flight is measured in the client from dispatch to response completion. Batch time runs from start-gate release to the last completed response. Throughput divides all completed responses by that duration, including rejections. The nearest-rank latency percentiles cover individual HTTP sends through response completion and exclude executor queue time.
+
+## Recorded local run
+
+On November 28, 2026, the client and embedded Tomcat 11.0.24 server shared one JVM in a Linux x86-64 Codex VM (Intel Xeon Platinum 8573C, 4 CPU cgroup quota, 32 GiB memory limit). The run used Temurin Java 21.0.13.1, Maven Wrapper 3.9.16, Spring Boot 4.1.1, and Redis 7.4.12 in a local Docker container. All six batches, including warm-up, returned 100 HTTP 200s and 900 HTTP 429s with zero other responses or timeouts.
+
+| Batch | Wall time (s) | Completed req/s | p50 (ms) | p95 (ms) | p99 (ms) | Peak in-flight |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| warm-up | 2.178037 | 459.13 | 135.004 | 857.216 | 948.665 | 100 |
+| measured-1 | 1.068655 | 935.76 | 95.599 | 175.212 | 234.208 | 100 |
+| measured-2 | 0.993166 | 1006.88 | 84.819 | 194.103 | 224.370 | 100 |
+| measured-3 | 0.910799 | 1097.94 | 62.046 | 231.670 | 278.424 | 100 |
+| measured-4 | 0.673713 | 1484.31 | 58.847 | 148.004 | 169.906 | 100 |
+| measured-5 | 0.528824 | 1890.99 | 33.485 | 129.930 | 148.978 | 100 |
+
+These are short-batch measurements on a shared local setup. The measured rate rose over successive batches. These runs do not establish steady-state throughput or capacity across multiple application instances.
+
+# Local monitoring
+
+Start the application with the local monitoring profile while Redis is running.
+
+```bash
+bash ./mvnw -Dspring-boot.run.profiles=local-monitoring spring-boot:run
+```
+
+The profile exposes only the read-only health and metrics endpoints on `127.0.0.1:8081`. Actuator endpoints are disabled by default.
+
+```bash
+curl -fsS http://127.0.0.1:8081/actuator/health
+curl -fsS 'http://127.0.0.1:8081/actuator/metrics/rate.limiter.decisions?tag=outcome:allowed'
+curl -fsS 'http://127.0.0.1:8081/actuator/metrics/rate.limiter.decisions?tag=outcome:rejected'
+curl -fsS 'http://127.0.0.1:8081/actuator/metrics/rate.limiter.redis.lua?tag=algorithm:fixed_window'
+curl -fsS 'http://127.0.0.1:8081/actuator/metrics/rate.limiter.redis.lua?tag=algorithm:token_bucket'
+```
+
+Sample the two decision counts over an interval. Divide their combined increase by elapsed seconds for decision throughput, divide the rejected increase by elapsed seconds for rejected requests per second, and divide the rejected increase by the combined increase for the rejection fraction when there were decisions. The counters cover decisions returned by the rate-limit endpoint. The Redis timer records client-observed script execution calls, including failed calls, and exposes count, total time, and max. The only custom tags are outcome and algorithm.
+
+---
+
 # Design Trade-offs
 
 ## Application clock
@@ -658,10 +707,9 @@ Potential future enhancements include:
 - Hierarchical rate limits
 - Redis failure handling
 - Configurable fail-open/fail-closed behavior
-- Metrics and observability
+- Production metrics collection and dashboards
 - Rate-limit response headers
-- Performance benchmarking
-- Load testing
+- Sustained load testing
 - Distributed deployment
 
 These are intentionally outside the current milestone.
