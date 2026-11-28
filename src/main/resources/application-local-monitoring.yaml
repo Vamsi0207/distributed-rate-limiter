@@ -1,0 +1,14 @@
+management:
+  server:
+    address: 127.0.0.1
+    port: 8081
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
+  endpoint:
+    health:
+      access: read-only
+      show-details: never
+    metrics:
+      access: read-only
